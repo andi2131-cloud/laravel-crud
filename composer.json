@@ -15,6 +15,9 @@
     },
     "suggest": {
         "jantinnerezo/livewire-alert": "Required by generated CRUD components.",
+        "laravel/fortify": "Required by the optional authentication scaffolding.",
+        "laravel/socialite": "Required for optional Google OAuth sign-in.",
+        "illuminate/mail": "Required by email OTP notifications when not using the full Laravel framework.",
         "livewire/flux": "Required by the published sidebar and generated CRUD views.",
         "livewire/livewire": "Required by generated Livewire components."
     },

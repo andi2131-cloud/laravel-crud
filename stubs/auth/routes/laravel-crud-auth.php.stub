@@ -1,0 +1,38 @@
+<?php
+
+use {{ namespace }}\Http\Controllers\Auth\GoogleAuthController;
+use {{ namespace }}\Http\Controllers\Auth\OtpVerificationController;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware('guest')->group(function () {
+    Route::get('auth/google', [GoogleAuthController::class, 'redirect'])
+        ->name('google.redirect');
+
+    Route::get('auth/google/register', [GoogleAuthController::class, 'registerRedirect'])
+        ->name('google.register');
+});
+
+Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])
+    ->middleware('throttle:10,1')
+    ->name('google.callback');
+
+Route::get('auth/google/verify', [GoogleAuthController::class, 'showOtp'])
+    ->name('google.otp');
+
+Route::post('auth/google/verify', [GoogleAuthController::class, 'verifyOtp'])
+    ->middleware('throttle:5,1')
+    ->name('google.otp.verify');
+
+Route::post('auth/google/verify/resend', [GoogleAuthController::class, 'resendOtp'])
+    ->middleware('throttle:5,1')
+    ->name('google.otp.resend');
+
+Route::get('email/verify-token', [OtpVerificationController::class, 'showTokenVerification'])
+    ->name('verification.token.notice');
+
+Route::post('email/verify-token', [OtpVerificationController::class, 'verifyEmailToken'])
+    ->middleware('throttle:5,1')
+    ->name('verification.token.verify');
+
+Route::middleware(['auth', 'verified'])->get('auth/google/link', [GoogleAuthController::class, 'link'])
+    ->name('google.link');

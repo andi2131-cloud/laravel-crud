@@ -1,0 +1,139 @@
+<?php
+
+namespace {{ namespace }}\Services\Auth;
+
+use {{ namespace }}\Mail\OtpCodeMail;
+use {{ namespace }}\Models\AuthOtpCode;
+use {{ namespace }}\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+
+class OtpVerificationService
+{
+    private const EXPIRATION_MINUTES = 10;
+
+    private const MAX_ATTEMPTS = 5;
+
+    public function send(User $user, string $purpose, ?string $googleId = null): AuthOtpCode
+    {
+        $usesRegistrationToken = in_array($purpose, [
+            AuthOtpCode::PURPOSE_REGISTRATION,
+            AuthOtpCode::PURPOSE_GOOGLE_REGISTRATION,
+        ], true);
+
+        $code = $usesRegistrationToken
+            ? bin2hex(random_bytes(32))
+            : str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        $otp = $user->otpCodes()->updateOrCreate(
+            ['purpose' => $purpose],
+            [
+                'email' => $user->email,
+                'google_id' => $googleId,
+                'code_hash' => $usesRegistrationToken
+                    ? hash('sha256', $code)
+                    : Hash::make($code),
+                'attempts' => 0,
+                'expires_at' => now()->addMinutes(self::EXPIRATION_MINUTES),
+            ],
+        );
+
+        $mailCode = $usesRegistrationToken
+            ? $otp->getKey().'.'.$code
+            : $code;
+
+        Mail::to($user->email)->send(new OtpCodeMail($mailCode, $purpose));
+
+        return $otp;
+    }
+
+    public function verifyRegistrationToken(string $token): ?User
+    {
+        if (! preg_match('/\A([1-9][0-9]*)\.([a-f0-9]{64})\z/', $token, $matches)) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($matches): ?User {
+            $verification = AuthOtpCode::query()
+                ->whereKey($matches[1])
+                ->whereIn('purpose', [
+                    AuthOtpCode::PURPOSE_REGISTRATION,
+                    AuthOtpCode::PURPOSE_GOOGLE_REGISTRATION,
+                ])
+                ->lockForUpdate()
+                ->first();
+
+            if (! $verification) {
+                return null;
+            }
+
+            if ($verification->expires_at->isPast()) {
+                $verification->delete();
+
+                return null;
+            }
+
+            if (! hash_equals($verification->code_hash, hash('sha256', $matches[2]))) {
+                return null;
+            }
+
+            $user = $verification->user()->lockForUpdate()->first();
+
+            if (! $user || $verification->email !== $user->email || $user->hasVerifiedEmail()) {
+                $verification->delete();
+
+                return null;
+            }
+
+            if ($verification->purpose === AuthOtpCode::PURPOSE_GOOGLE_REGISTRATION) {
+                $googleId = $verification->google_id;
+
+                if (! $googleId || User::query()->where('google_id', $googleId)->whereKeyNot($user->getKey())->exists()) {
+                    return null;
+                }
+
+                $user->forceFill(['google_id' => $googleId])->save();
+            }
+
+            $verification->delete();
+            $user->markEmailAsVerified();
+
+            return $user;
+        });
+    }
+
+    public function verify(User $user, string $purpose, string $code): ?AuthOtpCode
+    {
+        return DB::transaction(function () use ($user, $purpose, $code): ?AuthOtpCode {
+            $otp = $user->otpCodes()
+                ->where('purpose', $purpose)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $otp) {
+                return null;
+            }
+
+            if ($otp->expires_at->isPast() || $otp->attempts >= self::MAX_ATTEMPTS) {
+                $otp->delete();
+
+                return null;
+            }
+
+            if (! Hash::check($code, $otp->code_hash)) {
+                $otp->increment('attempts');
+
+                if ($otp->attempts >= self::MAX_ATTEMPTS) {
+                    $otp->delete();
+                }
+
+                return null;
+            }
+
+            $otp->delete();
+
+            return $otp;
+        });
+    }
+}

@@ -1,0 +1,285 @@
+<?php
+
+namespace {{ namespace }}\Http\Controllers\Auth;
+
+use {{ namespace }}\Http\Controllers\Controller;
+use {{ namespace }}\Models\AuthOtpCode;
+use {{ namespace }}\Models\User;
+use {{ namespace }}\Services\Auth\OtpVerificationService;
+use Illuminate\Auth\Events\Verified;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
+use Illuminate\View\View;
+use Laravel\Socialite\Facades\Socialite;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Throwable;
+
+class GoogleAuthController extends Controller
+{
+    public function redirect(): RedirectResponse
+    {
+        session()->put('google_oauth_mode', 'login');
+        session()->forget('google_oauth_user_id');
+
+        return Socialite::driver('google')->redirect();
+    }
+
+    public function registerRedirect(): RedirectResponse
+    {
+        session()->put('google_oauth_mode', 'register');
+        session()->forget('google_oauth_user_id');
+
+        return Socialite::driver('google')->redirect();
+    }
+
+    public function link(): RedirectResponse
+    {
+        /** @var User $user */
+        $user = auth()->user();
+
+        if ($user->google_id) {
+            return redirect()->route('profile.edit')->with('status', __('A Google account is already linked.'));
+        }
+
+        session()->put('google_oauth_mode', 'link');
+        session()->put('google_oauth_user_id', $user->getKey());
+
+        return Socialite::driver('google')->redirect();
+    }
+
+    public function callback(Request $request, OtpVerificationService $otp): RedirectResponse
+    {
+        $mode = $request->session()->get('google_oauth_mode', 'login');
+        $expectedUserId = $request->session()->get('google_oauth_user_id');
+
+        try {
+            $googleUser = Socialite::driver('google')->user();
+        } catch (Throwable $exception) {
+            report($exception);
+            $request->session()->forget(['google_oauth_mode', 'google_oauth_user_id']);
+
+            return $this->oauthError($mode, __('Google sign-in could not be completed. Please try again.'));
+        }
+
+        $googleId = (string) $googleUser->getId();
+        $email = Str::lower((string) $googleUser->getEmail());
+        $emailVerified = filter_var(
+            $googleUser->user['verified_email'] ?? $googleUser->user['email_verified'] ?? false,
+            FILTER_VALIDATE_BOOLEAN,
+        );
+
+        $request->session()->forget(['google_oauth_mode', 'google_oauth_user_id']);
+
+        if ($googleId === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL) || ! $emailVerified) {
+            return $this->oauthError($mode, __('Google must provide a verified email address to continue.'));
+        }
+
+        if ($mode === 'link') {
+            $user = $request->user();
+
+            if (! $user || (int) $user->getKey() !== (int) $expectedUserId) {
+                return redirect()->route('login')->withErrors([
+                    'google' => __('Sign in again before linking a Google account.'),
+                ]);
+            }
+
+            return $this->beginLinkVerification($user, $googleId, $otp);
+        }
+
+        $user = User::query()->where('google_id', $googleId)->first();
+
+        if ($user && $user->hasVerifiedEmail()) {
+            return $this->completeGoogleLogin($request, $user);
+        }
+
+        if (! $user) {
+            $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+        }
+
+        if ($user && $user->google_id && $user->google_id !== $googleId) {
+            return $this->oauthError('login', __('This email is already linked to a different Google account.'));
+        }
+
+        if (! $user) {
+            if ($mode !== 'register') {
+                return redirect()->route('register')->withErrors([
+                    'google' => __('No account is registered with this Google account. Please register first.'),
+                ]);
+            }
+
+            $user = User::create([
+                'name' => $googleUser->getName() ?: Str::before($email, '@'),
+                'email' => $email,
+                'password' => Str::random(64),
+            ]);
+            $purpose = AuthOtpCode::PURPOSE_GOOGLE_REGISTRATION;
+        } else {
+            $purpose = AuthOtpCode::PURPOSE_GOOGLE_LOGIN_LINK;
+        }
+
+        return $this->beginGoogleVerification($user, $purpose, $googleId, $otp);
+    }
+
+    public function showOtp(Request $request): View|RedirectResponse
+    {
+        $verification = AuthOtpCode::query()
+            ->with('user')
+            ->whereKey($request->session()->get('google_otp_id'))
+            ->first();
+
+        if (! $verification || $verification->expires_at->isPast()) {
+            return redirect()->route('login')->withErrors([
+                'google' => __('Your Google verification code has expired. Please start again.'),
+            ]);
+        }
+
+        if ($verification->purpose === AuthOtpCode::PURPOSE_GOOGLE_SETTINGS_LINK && (! $request->user() || $request->user()->isNot($verification->user))) {
+            return redirect()->route('login');
+        }
+
+        return view('livewire.auth.google-otp', ['email' => $verification->email]);
+    }
+
+    public function verifyOtp(Request $request, OtpVerificationService $otp): RedirectResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'digits:6'],
+        ]);
+
+        $verification = AuthOtpCode::query()
+            ->with('user')
+            ->whereKey($request->session()->get('google_otp_id'))
+            ->first();
+
+        if (! $verification || $verification->expires_at->isPast()) {
+            $request->session()->forget('google_otp_id');
+
+            return redirect()->route('login')->withErrors([
+                'google' => __('Your Google verification code has expired. Please start again.'),
+            ]);
+        }
+
+        $user = $verification->user;
+        $purpose = $verification->purpose;
+
+        if ($verification->email !== $user->email) {
+            return back()->withErrors(['code' => __('The account email changed. Please start again.')]);
+        }
+
+        if ($purpose === AuthOtpCode::PURPOSE_GOOGLE_SETTINGS_LINK && (! $request->user() || $request->user()->isNot($user))) {
+            abort(403);
+        }
+
+        $googleId = $verification->google_id;
+
+        if (! $googleId || User::query()->where('google_id', $googleId)->whereKeyNot($user->getKey())->exists()) {
+            return back()->withErrors(['code' => __('This Google account is already linked to another user.')]);
+        }
+
+        $verifiedCode = $otp->verify($user, $purpose, $validated['code']);
+
+        if (! $verifiedCode) {
+            return back()->withErrors([
+                'code' => __('The code is invalid or has expired. Request a new code and try again.'),
+            ]);
+        }
+
+        $user->forceFill(['google_id' => $googleId])->save();
+
+        if (! $user->hasVerifiedEmail() && $user->markEmailAsVerified()) {
+            event(new Verified($user));
+        }
+
+        $request->session()->forget('google_otp_id');
+
+        if ($purpose === AuthOtpCode::PURPOSE_GOOGLE_SETTINGS_LINK) {
+            return redirect()->route('profile.edit')->with('status', __('Google account linked successfully.'));
+        }
+
+        return $this->completeGoogleLogin($request, $user);
+    }
+
+    public function resendOtp(Request $request, OtpVerificationService $otp): RedirectResponse
+    {
+        $verification = AuthOtpCode::query()
+            ->whereKey($request->session()->get('google_otp_id'))
+            ->first();
+
+        if (! $verification) {
+            return redirect()->route('login');
+        }
+
+        $user = $verification->user;
+
+        if ($verification->purpose === AuthOtpCode::PURPOSE_GOOGLE_SETTINGS_LINK && (! $request->user() || $request->user()->isNot($user))) {
+            abort(403);
+        }
+
+        $newVerification = $otp->send($user, $verification->purpose, $verification->google_id);
+        $request->session()->put('google_otp_id', $newVerification->getKey());
+
+        return back()->with('status', __('A new verification code has been sent to :email.', ['email' => $user->email]));
+    }
+
+    private function beginLinkVerification(User $user, string $googleId, OtpVerificationService $otp): RedirectResponse
+    {
+        $linkedUser = User::query()->where('google_id', $googleId)->first();
+
+        if ($linkedUser && $linkedUser->isNot($user)) {
+            return redirect()->route('profile.edit')->withErrors([
+                'google' => __('This Google account is already linked to another user.'),
+            ]);
+        }
+
+        if ($user->google_id === $googleId) {
+            return redirect()->route('profile.edit')->with('status', __('This Google account is already linked.'));
+        }
+
+        return $this->beginGoogleVerification($user, AuthOtpCode::PURPOSE_GOOGLE_SETTINGS_LINK, $googleId, $otp);
+    }
+
+    private function beginGoogleVerification(User $user, string $purpose, string $googleId, OtpVerificationService $otp): RedirectResponse
+    {
+        $verification = $otp->send($user, $purpose, $googleId);
+
+        if ($purpose === AuthOtpCode::PURPOSE_GOOGLE_REGISTRATION) {
+            session()->forget('google_otp_id');
+
+            return redirect()->route('verification.token.notice')->with('status', __('A verification link was sent to :email.', ['email' => $user->email]));
+        }
+
+        session()->put('google_otp_id', $verification->getKey());
+
+        return redirect()->route('google.otp')->with('status', __('A six-digit verification code was sent to :email.', ['email' => $user->email]));
+    }
+
+    private function completeGoogleLogin(Request $request, User $user): RedirectResponse
+    {
+        if ($user->two_factor_secret && $user->two_factor_confirmed_at
+            && in_array(\Laravel\Fortify\TwoFactorAuthenticatable::class, class_uses_recursive($user), true)) {
+            $request->session()->put([
+                'login.id' => $user->getKey(),
+                'login.remember' => false,
+            ]);
+
+            return redirect()->route('two-factor.login');
+        }
+
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect()->intended(route('dashboard', absolute: false));
+    }
+
+    private function oauthError(string $mode, string $message): RedirectResponse
+    {
+        $route = match ($mode) {
+            'link' => 'profile.edit',
+            'register' => 'register',
+            default => 'login',
+        };
+
+        return redirect()->route($route)->withErrors(['google' => $message]);
+    }
+}

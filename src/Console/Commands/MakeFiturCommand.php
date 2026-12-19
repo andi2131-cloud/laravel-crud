@@ -6,6 +6,8 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
+use function Laravel\Prompts\select;
+
 /**
  * @phpstan-type FeatureColumn array{name: string, type: 'string'|'integer'|'bigInteger'|'email'|'text'|'longText'|'boolean'|'date'|'decimal'}|array{name: string, type: 'enum', options: array<int, string>}
  */
@@ -291,16 +293,15 @@ class MakeFiturCommand extends Command
         $options = [];
 
         foreach ($parentMenus as $index => $parentTitle) {
-            $options[] = sprintf('%d. %s', $index + 1, $parentTitle);
+            $options['parent-'.$index] = $parentTitle;
         }
 
-        $newParentChoice = (count($options) + 1).'. + Buat Parent Menu Baru';
-        $options[] = $newParentChoice;
-        $selectedParent = $this->choice('Pilih parent menu untuk sub-menu', $options);
+        $options['new'] = '+ Buat Parent Menu Baru';
+        $selectedParent = select('Pilih parent menu untuk sub-menu', $options);
         $parentTitle = null;
         $parentIcon = null;
 
-        if ($selectedParent === $newParentChoice) {
+        if ($selectedParent === 'new') {
             do {
                 $parentTitle = trim((string) $this->ask('Title untuk Parent Menu baru'));
 
@@ -311,7 +312,7 @@ class MakeFiturCommand extends Command
 
             $parentIcon = $this->askIcon('Nama icon Heroicons untuk Parent Menu baru?', 'folder');
         } else {
-            $parentIndex = (int) explode('.', $selectedParent, 2)[0] - 1;
+            $parentIndex = (int) str_replace('parent-', '', (string) $selectedParent);
             $parentTitle = $parentMenus[$parentIndex] ?? null;
 
             if ($parentTitle === null) {
