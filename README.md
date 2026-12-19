@@ -73,7 +73,7 @@ Fortify::loginView(fn () => view('livewire.auth.login'));
 Fortify::registerView(fn () => view('livewire.auth.register'));
 ```
 
-Pastikan layout dan route tujuan `dashboard` serta `profile.edit` tersedia bila digunakan. Setelah pemasangan, jalankan `php artisan migrate`, `php artisan config:clear`, dan build asset frontend aplikasi.
+Pastikan layout dan route tujuan `dashboard` serta `profile.edit` tersedia bila digunakan. Setelah pemasangan, jalankan `php artisan migrate`, `php artisan config:clear`, dan build asset frontend aplikasi. Migration OTP merujuk ke tabel dan primary key dari model pada auth provider default. Installer tidak menimpa migration yang sudah ada; jika migration dari versi sebelumnya digunakan dan primary key `User` bukan `id`, sesuaikan argumen kedua `constrained()` dengan nama kolom primary key yang sebenarnya. Kolom `user_id` pada migration OTP juga harus bertipe sama dengan primary key tersebut; `foreignId()` sesuai untuk primary key unsigned bigint.
 
 Fitur yang ditambahkan menyediakan route `google.redirect`, `google.register`, `google.callback`, `google.otp`, `google.otp.verify`, `google.otp.resend`, `google.link`, `verification.token.notice`, dan `verification.token.verify`. Pendaftaran Google mengirim tautan verifikasi email; login dengan alamat yang belum terhubung dan penautan akun Google meminta OTP enam digit. Keduanya berlaku selama 10 menit. Penautan akun Google dari pengaturan memakai route `google.link` dan membutuhkan route `profile.edit` pada aplikasi.
 

@@ -8,9 +8,15 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('auth_otp_codes', function (Blueprint $table) {
+        $provider = config('auth.defaults.provider', 'users');
+        $userModelClass = config("auth.providers.{$provider}.model", \App\Models\User::class);
+        $userModel = new $userModelClass;
+
+        Schema::create('auth_otp_codes', function (Blueprint $table) use ($userModel) {
             $table->id();
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('user_id')
+                ->constrained($userModel->getTable(), $userModel->getKeyName())
+                ->cascadeOnDelete();
             $table->string('email');
             $table->string('purpose', 40);
             $table->string('google_id')->nullable();
