@@ -8,22 +8,17 @@ use Arbp\LaravelCrud\PackageServiceProvider;
 
 class InstallPackageCommand extends Command
 {
-    protected $signature = 'laravel-crud:install {--force : Overwrite existing menu and layout files} {--no-user : Skip the MustVerifyEmail check for app/Models/User.php}';
+    protected $signature = 'laravel-crud:install {--force : Overwrite existing menu and template files} {--no-user : Skip the MustVerifyEmail check for app/Models/User.php}';
 
-    protected $description = 'Publish menu package files and optionally enable email verification on the User model';
+    protected $description = 'Publish the current menu templates and optionally enable email verification on the User model';
 
     public function handle(): int
     {
         $force = (bool) $this->option('force');
-        $targets = [
-            config_path('menu.php'),
-            resource_path('views/layouts/app.blade.php'),
-            resource_path('views/layouts/app/sidebar.blade.php'),
-            resource_path('views/layouts/app/menu-item.blade.php'),
-        ];
+        $targets = array_values(PackageServiceProvider::publishableFiles());
         $existingTargets = array_filter($targets, fn (string $target): bool => File::exists($target));
 
-        if (! $force && $existingTargets !== [] && ! $this->confirm('Some menu package files already exist. Overwrite them?')) {
+        if (! $force && $existingTargets !== [] && ! $this->confirm('Some menu and template files already exist. Overwrite them?')) {
             $this->info('File package tidak diubah.');
 
             return self::SUCCESS;
@@ -42,6 +37,9 @@ class InstallPackageCommand extends Command
 
             return self::FAILURE;
         }
+
+        $this->info('Konfigurasi menu, layout app, sidebar, dan partial menu berhasil dipublikasikan.');
+        $this->line('Jalankan npm run build agar Tailwind memuat class dari template yang baru dipublikasikan.');
 
         if ($this->option('no-user')) {
             $this->line('Periksa secara manual apakah app/Models/User.php perlu mengimplementasikan MustVerifyEmail.');

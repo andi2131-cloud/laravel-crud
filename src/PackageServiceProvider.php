@@ -13,7 +13,7 @@ class PackageServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->mergeConfigFrom($this->draftPath('stubs/config/menu.php.stub'), 'menu');
+        $this->mergeConfigFrom(self::draftPath('stubs/config/menu.php.stub'), 'menu');
     }
 
     public function boot(Router $router): void
@@ -28,15 +28,20 @@ class PackageServiceProvider extends ServiceProvider
 
         $router->aliasMiddleware('menu.access', MenuAccessMiddleware::class);
 
-        $this->publishes([
-            $this->draftPath('stubs/config/menu.php.stub') => config_path('menu.php'),
-            $this->draftPath('stubs/resources/views/layouts/app.blade.php.stub') => resource_path('views/layouts/app.blade.php'),
-            $this->draftPath('stubs/resources/views/layouts/app/sidebar.blade.php.stub') => resource_path('views/layouts/app/sidebar.blade.php'),
-            $this->draftPath('stubs/resources/views/layouts/app/menu-item.blade.php.stub') => resource_path('views/layouts/app/menu-item.blade.php'),
-        ], 'laravel-crud');
+        $this->publishes(self::publishableFiles(), 'laravel-crud');
     }
 
-    private function draftPath(string $path): string
+    public static function publishableFiles(): array
+    {
+        return [
+            self::draftPath('stubs/config/menu.php.stub') => config_path('menu.php'),
+            self::draftPath('stubs/resources/views/layouts/app.blade.php.stub') => resource_path('views/layouts/app.blade.php'),
+            self::draftPath('stubs/resources/views/layouts/app/sidebar.blade.php.stub') => resource_path('views/layouts/app/sidebar.blade.php'),
+            self::draftPath('stubs/resources/views/layouts/app/menu-item.blade.php.stub') => resource_path('views/layouts/app/menu-item.blade.php'),
+        ];
+    }
+
+    private static function draftPath(string $path): string
     {
         return dirname(__DIR__).'/'.$path;
     }
