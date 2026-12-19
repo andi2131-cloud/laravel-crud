@@ -10,8 +10,6 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 
-use function Laravel\Prompts\text;
-
 class MakeFiturDeleteCommand extends Command
 {
     protected $signature = 'make:fitur-delete {nama? : Nama fitur yang akan dihapus}';
@@ -20,7 +18,7 @@ class MakeFiturDeleteCommand extends Command
 
     public function handle(): int
     {
-        $featureInput = $this->argument('nama') ?: text('Nama fitur yang akan dihapus?', required: true);
+        $featureInput = $this->argument('nama') ?: $this->ask('Nama fitur yang akan dihapus?');
         $feature = strtolower(trim((string) $featureInput));
 
         if (! preg_match('/^[a-z][a-z0-9]*$/', $feature)) {

@@ -4,7 +4,7 @@ Draft Composer package untuk komponen menu dan generator CRUD Laravel. Seluruh d
 
 ## Requirements
 
-- PHP `^8.2` dan Laravel `11`, `12`, atau `13`.
+- PHP `^8.2` dan Laravel `10` atau lebih baru.
 - Layout sidebar dan generator CRUD membutuhkan Livewire (`livewire/livewire`) serta Flux UI (`livewire/flux`).
 - Fitur notifikasi pada komponen CRUD yang dihasilkan membutuhkan `jantinnerezo/livewire-alert`.
 
