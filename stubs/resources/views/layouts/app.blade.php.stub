@@ -1,0 +1,66 @@
+<x-layouts::app.sidebar :title="$title ?? null">
+    @php
+        $menuFilter = app(\Arbp\LaravelCrud\Support\MenuFilter::class);
+        $mobileMenuItems = collect($menuFilter->filterGroups(config('menu', [])))
+            ->flatMap(fn ($group) => $group['items'])
+            ->filter(fn ($item) => ($item['mobile_bottom'] ?? false) === true
+                && is_string($item['route'] ?? null)
+                && trim($item['route']) !== '')
+            ->take(4);
+    @endphp
+
+    <flux:main inset class="pb-20 lg:pb-0 lg:ms-0">
+        <div class="w-full md:w-[95%] mx-auto ">
+            {{ $slot }}
+        </div>
+    </flux:main>
+
+    <nav aria-label="{{ __('Mobile navigation') }}" class="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95 lg:hidden">
+        <div class="mx-auto grid max-w-screen-xl grid-cols-5 px-2 pb-[env(safe-area-inset-bottom)]">
+            @foreach ($mobileMenuItems as $menuItem)
+                @php($isCurrent = $menuFilter->isCurrent($menuItem))
+                @php($isExternal = filter_var($menuItem['route'], FILTER_VALIDATE_URL))
+
+                @if ($isExternal)
+                    <a
+                        href="{{ $menuItem['route'] }}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        @if ($isCurrent) aria-current="page" @endif
+                        class="relative flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 {{ $isCurrent ? 'text-zinc-900 dark:text-white' : 'text-zinc-500 dark:text-zinc-300' }}"
+                    >
+                        <span class="absolute inset-x-1 top-0 h-0.5 rounded-full {{ $isCurrent ? 'bg-zinc-900 dark:bg-white' : 'bg-transparent' }}"></span>
+                        <flux:icon :name="$menuItem['icon']" class="size-5" />
+                        <span class="max-w-full truncate text-[10px] leading-none">{{ __($menuItem['title']) }}</span>
+                    </a>
+                @else
+                    <a
+                        href="{{ route($menuItem['route']) }}"
+                        wire:navigate
+                        @if ($isCurrent) aria-current="page" @endif
+                        class="relative flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 {{ $isCurrent ? 'text-zinc-900 dark:text-white' : 'text-zinc-500 dark:text-zinc-300' }}"
+                    >
+                        <span class="absolute inset-x-1 top-0 h-0.5 rounded-full {{ $isCurrent ? 'bg-zinc-900 dark:bg-white' : 'bg-transparent' }}"></span>
+                        <flux:icon :name="$menuItem['icon']" class="size-5" />
+                        <span class="max-w-full truncate text-[10px] leading-none">{{ __($menuItem['title']) }}</span>
+                    </a>
+                @endif
+            @endforeach
+
+            <div class="col-start-5">
+                <flux:button
+                    type="button"
+                    variant="ghost"
+                    class="!h-full w-full !flex-col !gap-1 !rounded-none !px-1 !py-2 text-zinc-500 dark:text-zinc-300"
+                    x-data
+                    x-on:click="$dispatch('flux-sidebar-toggle')"
+                    aria-label="{{ __('Menu') }}"
+                    data-flux-sidebar-toggle
+                >
+                    <flux:icon.bars-3 class="size-5" />
+                    <span class="text-[10px] leading-none">{{ __('Menu') }}</span>
+                </flux:button>
+            </div>
+        </div>
+    </nav>
+</x-layouts::app.sidebar>

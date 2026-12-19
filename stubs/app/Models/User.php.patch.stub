@@ -1,0 +1,8 @@
+// Tambahkan import berikut jika belum ada:
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+
+// Tambahkan MustVerifyEmail ke daftar interface yang sudah ada.
+class {{ user_class }} extends {{ authenticatable_class }} implements MustVerifyEmail
+{
+    // Pertahankan trait, method, dan interface lain yang sudah ada.
+}

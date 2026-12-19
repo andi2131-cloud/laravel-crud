@@ -1,0 +1,35 @@
+{
+    "$schema": "https://getcomposer.org/schema.json",
+    "name": "arbp/laravel-crud",
+    "type": "library",
+    "description": "Reusable menu components and feature generator commands for Laravel.",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "illuminate/auth": "^11.0 || ^12.0 || ^13.0",
+        "illuminate/console": "^11.0 || ^12.0 || ^13.0",
+        "illuminate/database": "^11.0 || ^12.0 || ^13.0",
+        "illuminate/routing": "^11.0 || ^12.0 || ^13.0",
+        "illuminate/support": "^11.0 || ^12.0 || ^13.0",
+        "illuminate/view": "^11.0 || ^12.0 || ^13.0"
+    },
+    "suggest": {
+        "jantinnerezo/livewire-alert": "Required by generated CRUD components.",
+        "livewire/flux": "Required by the published sidebar and generated CRUD views.",
+        "livewire/livewire": "Required by generated Livewire components."
+    },
+    "autoload": {
+        "psr-4": {
+            "Arbp\\LaravelCrud\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Arbp\\LaravelCrud\\PackageServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
